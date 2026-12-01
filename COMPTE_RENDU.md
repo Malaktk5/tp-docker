@@ -157,3 +157,21 @@ Après `docker network connect tp-net intrus` :
 Après `docker network disconnect tp-net intrus` :
   [autre-net] : (intrus) ──X── [tp-net] : (web)   [ping échoue]
 ```
+
+---
+
+## Exercice 4 — Docker Compose : premier projet
+
+Livrables créés : [`ex4/app/Dockerfile`](ex4/app/Dockerfile) et [`ex4/docker-compose.yml`](ex4/docker-compose.yml).
+
+**Q1.** On copie `requirements.txt` et on exécute `pip install` **avant** de copier `app.py` afin de tirer parti du **cache des couches Docker** : tant que `requirements.txt` ne change pas, Docker réutilise la couche contenant les dépendances installées sans les retélécharger ni les réinstaller à chaque modification du code Python (`app.py`).
+
+**Q2.** Oui, le compteur est conservé après `docker compose down` puis `docker compose up -d` : après 3 visites (`3`), la visite suivante affiche `4 fois`. En effet, `docker compose down` supprime les conteneurs et le réseau, mais **conserve** le volume nommé `ex4_redis-data` (et Redis écrit ses données sur disque avec `--appendonly yes`).
+
+**Q3.** Non, après `docker compose down -v`, le compteur repart à `1`. L'option `-v` (`--volumes`) demande à Docker Compose de supprimer également les volumes nommés déclarés dans le fichier (`ex4_redis-data`), effaçant les données persistées par Redis.
+
+**Q4.** Docker Compose crée automatiquement un réseau bridge dédié au projet (`ex4_default`) auquel sont connectés les services `web` et `redis`. Grâce au DNS interne de Docker sur ce réseau, le service `web` résout le nom de service `redis` (passé via `REDIS_HOST=redis`) vers l'adresse IP du conteneur `ex4-redis-1`.
+
+**Q5.** `docker compose up -d --scale web=2` échoue lors du démarrage du deuxième conteneur (`ex4-web-2`) avec l'erreur :
+`Bind for 0.0.0.0:5000 failed: port is already allocated`.
+Car le service `web` publie un port fixe sur l'hôte (`5000:5000`), et deux conteneurs sur la même machine ne peuvent pas écouter simultanément sur le même port `5000` de l'hôte (pour scaler `web`, il faudrait supprimer le mappage fixe ou placer un reverse proxy / load balancer devant, comme dans l'exercice 5).
