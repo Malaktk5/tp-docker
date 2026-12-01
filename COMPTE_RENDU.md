@@ -175,3 +175,34 @@ Livrables créés : [`ex4/app/Dockerfile`](ex4/app/Dockerfile) et [`ex4/docker-c
 **Q5.** `docker compose up -d --scale web=2` échoue lors du démarrage du deuxième conteneur (`ex4-web-2`) avec l'erreur :
 `Bind for 0.0.0.0:5000 failed: port is already allocated`.
 Car le service `web` publie un port fixe sur l'hôte (`5000:5000`), et deux conteneurs sur la même machine ne peuvent pas écouter simultanément sur le même port `5000` de l'hôte (pour scaler `web`, il faudrait supprimer le mappage fixe ou placer un reverse proxy / load balancer devant, comme dans l'exercice 5).
+
+---
+
+## Exercice 5 (supplémentaire) — Projet de synthèse : API de tâches multi-services
+
+Livrables créés :
+- [`ex5/app/Dockerfile`](ex5/app/Dockerfile) (avec utilisateur non-root `appuser` — Bonus)
+- [`ex5/app/.dockerignore`](ex5/app/.dockerignore) (Bonus)
+- [`ex5/docker-compose.yml`](ex5/docker-compose.yml) (avec `healthcheck` sur `db` et `api` — Bonus)
+- `ex5/.env` (créé à partir de [`ex5/.env.example`](ex5/.env.example), ignoré par Git)
+
+**Q1.** Seul `proxy` publie un port (`8080:80`) pour l'API afin de centraliser et contrôler l'accès depuis l'extérieur via un point d'entrée unique (reverse proxy Nginx). L'API Flask (`api`) n'est pas exposée directement sur l'hôte, ce qui réduit la surface d'attaque et permet d'ajouter facilement du TLS, du filtrage ou de la répartition de charge au niveau de `proxy`.
+
+**Q2.** `depends_on` seul garantit uniquement que le conteneur `db` a été **démarré** par Docker, mais pas que PostgreSQL à l'intérieur a fini son initialisation et accepte des connexions TCP/SQL. Avec `condition: service_healthy`, Docker Compose attend que le `healthcheck` (`pg_isready`) de `db` réussisse (`healthy`) avant de démarrer `api`.
+
+**Q3.**
+- Après `docker compose down` puis `up -d`, les tâches créées/modifiées **survivent** car le volume nommé `tp5_pgdata` est conservé.
+- Après `docker compose down -v`, les tâches créées **disparaissent** car `-v` supprime le volume `tp5_pgdata`.
+- Les deux tâches initiales (`Installer Docker`, `Lancer docker compose`) réapparaissent après `down -v` parce que le volume est recréé vide : PostgreSQL exécute alors automatiquement le script `/docker-entrypoint-initdb.d/init.sql` au premier démarrage sur un répertoire de données vide.
+
+**Q4.** Résultats des trois `ping` (étape 6) :
+- `tp5_frontend` → `ping api` : **réussit** (`api` est connecté à `frontend`).
+- `tp5_frontend` → `ping db` : **échoue** (`ping: bad address 'db'`), car `db` est uniquement sur `backend`.
+- `tp5_backend` → `ping proxy` : **échoue** (`ping: bad address 'proxy'`), car `proxy` est uniquement sur `frontend`.
+Cela prouve l'isolation entre `frontend` et `backend` : seul `api` appartient aux deux réseaux et fait le pont entre `proxy` et `db`.
+
+**Q5.** Dans Adminer, il faut saisir **`db`** comme nom de serveur (le nom du service Compose sur le réseau `backend`). On ne peut pas utiliser `localhost` car, à l'intérieur du conteneur `adminer`, `localhost` désigne le conteneur `adminer` lui-même, et non le conteneur `db`.
+
+**Q6.** Pendant la panne (`docker compose stop db`), `curl -i http://localhost:8080/tasks` retourne **`HTTP/1.1 503 SERVICE UNAVAILABLE`** (`{"error":"Base de données indisponible"}`), car `api` intercepte `psycopg2.OperationalError` après 3 tentatives. Au redémarrage (`docker compose start db`), la base redevient joignable et l'appel suivant retourne **`HTTP/1.1 200 OK`** avec la liste des tâches.
+
+**Q7.** Stocker les identifiants dans `.env` évite d'écrire des mots de passe en clair dans `docker-compose.yml` et permet de changer de configuration selon l'environnement (dev, staging, prod) sans modifier le fichier Compose. Avec Git, il faut **exclure `.env` via `.gitignore`** (pour ne jamais commiter de secrets) et fournir un fichier modèle sans secrets sensibles comme [`.env.example`](ex5/.env.example).
