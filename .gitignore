@@ -1,0 +1,15 @@
+# IDE
+.idea/
+.vscode/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+
+# Secrets / local env
+ex5/.env
+
+# Backups / temporary archives
+*.tgz
+*.tar.gz
