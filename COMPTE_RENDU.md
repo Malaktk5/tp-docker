@@ -46,3 +46,55 @@ Fichier créé : [`ex1/app/Dockerfile`](ex1/app/Dockerfile).
 **Q11.**
 - Une **image** est un modèle immuable (en lecture seule) composé de couches contenant le système de fichiers, les dépendances et la configuration de démarrage.
 - Un **conteneur** est une instance exécutable (vivante ou arrêtée) créée à partir d'une image, qui ajoute une couche fine en lecture/écriture au-dessus de l'image.
+
+---
+
+## Exercice 2 — Les volumes
+
+### Partie A — Sans volume
+
+**Q1.** Le fichier `/data.txt` a disparu parce qu'il a été écrit dans la couche d'écriture du conteneur `sans-volume`. Lors de la suppression du conteneur (`docker rm sans-volume`), cette couche d'écriture a été détruite ; le nouveau conteneur repart d'une image `alpine` vierge.
+
+---
+
+### Partie B — Volume nommé
+
+**Q2.** Oui, le fichier `/data/message.txt` (`persistant`) est retrouvé depuis le second conteneur. Un volume nommé (`mes-donnees`) a un cycle de vie indépendant des conteneurs : même lorsque le premier conteneur (`--rm`) est supprimé, les données restent stockées dans le volume et sont accessibles à tout conteneur qui le monte.
+
+**Q3.** Cas d'usage réel du partage d'un volume entre deux conteneurs :
+- Un conteneur **application web** écrit ses logs ou fichiers uploadés dans un volume partagé, et un conteneur **collecteur de logs** (Fluentd/Logstash/Promtail) ou un serveur web (Nginx servant des fichiers statiques générés par l'application) lit ce même volume en parallèle.
+
+---
+
+### Partie C — Bind mount : développer un site statique
+
+**Q4.** Oui, la modification de `ex2/site/index.html` sur l'hôte est visible immédiatement (après rechargement du navigateur) sans redémarrer le conteneur, car un *bind mount* monte directement le répertoire de l'hôte dans le conteneur : toute modification sur l'hôte est instantanément visible dans le conteneur.
+
+**Q5.** La commande `docker exec site sh -c "echo test > /usr/share/nginx/html/test.txt"` échoue avec `Read-only file system` parce que le bind mount a été monté avec l'option `:ro` (*read-only*).
+
+**Q6.** Comparaison entre volume nommé et bind mount :
+
+| Critère | Volume nommé (`-v nom:/chemin`) | Bind mount (`-v /chemin/hote:/chemin`) |
+| --- | --- | --- |
+| **Gestion par Docker** | Géré entièrement par Docker (`docker volume create/ls/inspect/rm`) | Non géré par Docker (dépend de l'arborescence de l'hôte) |
+| **Emplacement** | Répertoire géré par Docker sur l'hôte (`/var/lib/docker/volumes/<nom>/_data`) | Chemin explicite choisi sur le système de fichiers de l'hôte |
+| **Cas d'usage typique** | Persistance des données d'applications en production (bases de données, Redis, uploads) | Développement local (code source, configuration Nginx, rechargement à chaud) |
+
+---
+
+### Partie D — Persistance d'une base PostgreSQL
+
+**Q7.** Oui, les données (`Amine` et `Lina` dans la table `etudiants`) sont toujours présentes après `docker rm -f pg` et recréation du conteneur. La suppression du conteneur ne supprime pas le volume nommé `pgdata` ; le nouveau conteneur `pg` retrouve l'état complet de la base dans `/var/lib/postgresql/data`.
+
+**Q8.** D'après `docker volume inspect pgdata`, le volume est stocké sur l'hôte (dans la VM Docker Desktop sous Linux) à l'emplacement :
+`/var/lib/docker/volumes/pgdata/_data`
+
+---
+
+### Partie E — Sauvegarde d'un volume
+
+Commande exécutée pour sauvegarder le volume `pgdata` dans une archive `.tgz` du dossier courant :
+
+```bash
+docker run --rm -v pgdata:/data -v "$(pwd)":/backup alpine tar czf /backup/pgdata-backup.tgz -C /data .
+```
