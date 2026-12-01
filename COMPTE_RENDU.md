@@ -98,3 +98,62 @@ Commande exécutée pour sauvegarder le volume `pgdata` dans une archive `.tgz` 
 ```bash
 docker run --rm -v pgdata:/data -v "$(pwd)":/backup alpine tar czf /backup/pgdata-backup.tgz -C /data .
 ```
+
+---
+
+## Exercice 3 — Les réseaux
+
+### Partie A — Découverte
+
+Sous-réseau et passerelle du réseau `bridge` par défaut :
+- **Sous-réseau** : `172.17.0.0/16`
+- **Passerelle** : `172.17.0.1`
+
+**Q1.** Rôle des réseaux par défaut :
+- **`bridge`** : réseau virtuel privé par défaut sur l'hôte Docker ; les conteneurs reçoivent une IP privée (ex. `172.17.0.x`), peuvent communiquer entre eux par IP, et accèdent à l'extérieur via NAT.
+- **`host`** : le conteneur partage directement la pile réseau de la machine hôte (aucune isolation réseau, pas de mappage `-p` nécessaire).
+- **`none`** : désactive complètement le réseau pour le conteneur (seule l'interface `lo` est présente), pour une isolation réseau totale.
+
+---
+
+### Partie B — Le réseau bridge par défaut
+
+**Q2.** Sur le réseau `bridge` par défaut, le ping par IP (`172.17.0.3`) réussit, mais le ping par nom (`c2`) échoue (`ping: bad address 'c2'`), car le réseau `bridge` par défaut ne fournit **pas** de résolution DNS automatique entre noms de conteneurs.
+
+---
+
+### Partie C — Réseau défini par l'utilisateur
+
+**Q3.** Sur le réseau défini par l'utilisateur (`tp-net`), Docker active son **serveur DNS interne** (`127.0.0.11`). Celui-ci résout automatiquement le nom de chaque conteneur (`c2` → `172.20.0.3`) pour tous les conteneurs connectés au même réseau.
+
+---
+
+### Partie D — Serveur web et client
+
+**Q4.** `wget -qO- http://web` fonctionne sans publier de port (`-p`) parce que les deux conteneurs (`web` et le client `alpine`) appartiennent au même réseau Docker `tp-net`. Au sein d'un réseau Docker, tous les ports exposés par un conteneur (ici le port `80` de `nginx`) sont directement accessibles aux autres conteneurs du même réseau.
+
+**Q5.** Non, `http://localhost:8082` n'est pas accessible depuis l'hôte avant l'étape 11, car aucun port du conteneur `web` n'a été publié vers l'hôte avec `-p`. L'hôte ne route pas directement vers le réseau interne `tp-net`.
+
+**Q6.** Différence entre accès par nom de conteneur et accès par port publié :
+- **Accès par nom de conteneur** (`http://web:80`) : communication **inter-conteneurs** sur un même réseau Docker utilisateur, via le DNS interne de Docker, sans exposer le service à l'extérieur.
+- **Accès par port publié** (`-p 8082:80` → `http://localhost:8082`) : redirige un port de la machine hôte vers un port du conteneur, rendant le service accessible depuis l'hôte (navigateur, `curl`) ou l'extérieur.
+
+---
+
+### Partie E — Isolation entre réseaux
+
+**Q7.** L'isolation par réseaux permet de **segmenter** une application en zones de confiance (principe du moindre privilège) : par exemple, placer le reverse proxy dans un réseau `frontend` et la base de données dans un réseau `backend` afin qu'un conteneur compromis ou externe sur `frontend` ne puisse pas joindre directement la base de données.
+
+#### Schéma des réseaux (Partie E)
+
+```text
+Avant `docker network connect` :
+  [autre-net] : (intrus) ──X── (ne peut pas joindre web)
+  [tp-net]    : (web)
+
+Après `docker network connect tp-net intrus` :
+  [autre-net] ── (intrus) ── [tp-net] ──► (web)   [ping OK]
+
+Après `docker network disconnect tp-net intrus` :
+  [autre-net] : (intrus) ──X── [tp-net] : (web)   [ping échoue]
+```
